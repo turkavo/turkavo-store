@@ -5,6 +5,23 @@
   if (!cfg.url || !cfg.publishableKey || !window.supabase) { $('loginMsg').textContent = 'إعدادات الاتصال غير مكتملة.'; return; }
   const db = window.supabase.createClient(cfg.url, cfg.publishableKey);
   let products = [];
+  const IMAGE_BUCKET = 'product-images';
+  const imageUrl = path => db.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+  async function uploadProductImage(file) {
+    if (!file) return null;
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('اختر صورة JPG أو PNG أو WEBP.');
+    if (file.size > 5 * 1024 * 1024) throw new Error('حجم الصورة يجب ألا يتجاوز 5 ميجابايت.');
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${crypto.randomUUID()}.${ext}`;
+    const { error } = await db.storage.from(IMAGE_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    if (error) throw error;
+    return imageUrl(path);
+  }
+  function refreshCategoryControls() {
+    const cats = [...new Set(products.map(p => (p.category || '').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+    $('categoryOptions').innerHTML = cats.map(c=>`<option value="${esc(c)}"></option>`).join('');
+    $('oldCategory').innerHTML = '<option value="">اختر القسم</option>' + cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  }
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = n => `${Number(n || 0).toLocaleString('ar-EG')} ج.م`;
   const show = (id, yes) => { $(id).hidden = !yes; };
@@ -36,14 +53,18 @@
   }
   async function loadProducts(){
     $('productsList').textContent='جارٍ التحميل...';
-    const {data,error}=await db.from('products').select('id,name,description,is_active,product_variants(id,weight_grams,price,stock_quantity)').order('created_at');
+    const {data,error}=await db.from('products').select('id,name,description,category,image_url,is_active,product_variants(id,weight_grams,price,stock_quantity)').order('created_at');
     if(error){$('productsList').textContent='تعذر تحميل المنتجات: '+error.message;return;}
-    products=data||[]; $('variantProduct').innerHTML=products.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    $('productsList').innerHTML=products.length?`<table><thead><tr><th>المنتج</th><th>الحالة</th><th>الأوزان / السعر / المخزون</th><th>إجراء</th></tr></thead><tbody>${products.map(p=>`<tr><td>${esc(p.name)}<br><small>${esc(p.description)}</small></td><td>${p.is_active?'نشط':'متوقف'}</td><td>${(p.product_variants||[]).map(v=>`<div class="variantrow"><span>${esc(v.weight_grams)} جم</span> — <input aria-label="السعر" type="number" min="0" step="0.01" value="${esc(v.price)}" data-price="${esc(v.id)}" style="width:90px"> — <input aria-label="المخزون" type="number" min="0" value="${esc(v.stock_quantity)}" data-stock="${esc(v.id)}" style="width:85px"><button class="outline" data-savevariant="${esc(v.id)}">حفظ</button></div>`).join('')||'لا توجد أوزان'}</td><td><button class="outline" data-toggle="${esc(p.id)}" data-active="${p.is_active}">${p.is_active?'إيقاف':'تفعيل'}</button></td></tr>`).join('')}</tbody></table>`:'لا توجد منتجات.';
+    products=data||[]; refreshCategoryControls(); $('variantProduct').innerHTML=products.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    $('productsList').innerHTML=products.length?`<table><thead><tr><th>المنتج</th><th>الحالة</th><th>الأوزان / السعر / المخزون</th><th>إجراء</th></tr></thead><tbody>${products.map(p=>`<tr><td>${p.image_url?`<img class="admin-product-image" src="${esc(p.image_url)}" alt="">`:''}<br>${esc(p.name)}<br><small>${esc(p.description)}</small><br><small>القسم: ${esc(p.category || 'غير مصنف')}</small><div class="edit-image"><input type="file" accept="image/jpeg,image/png,image/webp" data-imagefile="${esc(p.id)}"><button class="outline" data-saveimage="${esc(p.id)}">حفظ الصورة</button><button class="outline" data-removeimage="${esc(p.id)}">إزالة الصورة</button></div></td><td>${p.is_active?'نشط':'متوقف'}</td><td>${(p.product_variants||[]).map(v=>`<div class="variantrow"><span>${esc(v.weight_grams)} جم</span> — <input aria-label="السعر" type="number" min="0" step="0.01" value="${esc(v.price)}" data-price="${esc(v.id)}" style="width:90px"> — <input aria-label="المخزون" type="number" min="0" value="${esc(v.stock_quantity)}" data-stock="${esc(v.id)}" style="width:85px"><button class="outline" data-savevariant="${esc(v.id)}">حفظ</button></div>`).join('')||'لا توجد أوزان'}</td><td><button class="outline" data-toggle="${esc(p.id)}" data-active="${p.is_active}">${p.is_active?'إيقاف':'تفعيل'}</button></td></tr>`).join('')}</tbody></table>`:'لا توجد منتجات.';
+    $('productsList').querySelectorAll('[data-saveimage]').forEach(b=>b.onclick=async()=>{try{const input=$('productsList').querySelector(`[data-imagefile="${b.dataset.saveimage}"]`);if(!input.files[0]){msg('اختر صورة أولاً.');return;}msg('جارٍ رفع الصورة...');const url=await uploadProductImage(input.files[0]);const {error}=await db.from('products').update({image_url:url}).eq('id',b.dataset.saveimage);if(error)throw error;msg('تم تحديث صورة المنتج.');await loadProducts();}catch(e){msg('تعذر حفظ الصورة: '+e.message);}});
+    $('productsList').querySelectorAll('[data-removeimage]').forEach(b=>b.onclick=async()=>{const {error}=await db.from('products').update({image_url:null}).eq('id',b.dataset.removeimage);msg(error?'تعذر إزالة الصورة: '+error.message:'تمت إزالة صورة المنتج من العرض.');await loadProducts();});
     $('productsList').querySelectorAll('[data-savevariant]').forEach(b=>b.onclick=async()=>{const id=b.dataset.savevariant;const pr=$('productsList').querySelector(`[data-price="${id}"]`),st=$('productsList').querySelector(`[data-stock="${id}"]`);const {error}=await db.from('product_variants').update({price:Number(pr.value),stock_quantity:Number(st.value)}).eq('id',id);msg(error?'فشل الحفظ: '+error.message:'تم حفظ السعر والمخزون.');});
     $('productsList').querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{const {error}=await db.from('products').update({is_active:b.dataset.active!=='true'}).eq('id',b.dataset.toggle);msg(error?'فشل تغيير الحالة: '+error.message:'تم تحديث حالة المنتج.');await loadProducts();});
   }
-  $('productForm').onsubmit=async e=>{e.preventDefault();const {error}=await db.from('products').insert({name:$('pname').value.trim(),description:$('pdesc').value.trim(),is_active:true});if(error){msg('تعذر إضافة المنتج: '+error.message);return;}e.target.reset();msg('تمت إضافة المنتج.');await loadProducts();};
+  $('productForm').onsubmit=async e=>{e.preventDefault();try{msg('جارٍ إضافة المنتج...');const file=$('pimage').files[0];const url=await uploadProductImage(file);const {error}=await db.from('products').insert({name:$('pname').value.trim(),description:$('pdesc').value.trim(),category:$('pcategory').value.trim()||null,image_url:url,is_active:true});if(error)throw error;e.target.reset();msg('تمت إضافة المنتج.');await loadProducts();}catch(err){msg('تعذر إضافة المنتج: '+err.message);}};
+  $('renameCategory').onclick=async()=>{const old=$('oldCategory').value, next=$('newCategory').value.trim();if(!old||!next)return msg('اختر القسم واكتب الاسم الجديد.');const {error}=await db.from('products').update({category:next}).eq('category',old);msg(error?'تعذر تغيير القسم: '+error.message:'تم تغيير اسم القسم لكل المنتجات التابعة له.');$('newCategory').value='';await loadProducts();};
+  $('deleteCategory').onclick=async()=>{const old=$('oldCategory').value;if(!old)return msg('اختر القسم المراد حذفه.');if(!confirm('سيتم إزالة هذا القسم من المنتجات التابعة له دون حذف المنتجات. متابعة؟'))return;const {error}=await db.from('products').update({category:null}).eq('category',old);msg(error?'تعذر حذف القسم: '+error.message:'تم حذف القسم من المنتجات دون حذف المنتجات.');await loadProducts();};
   $('variantForm').onsubmit=async e=>{e.preventDefault();const {error}=await db.from('product_variants').insert({product_id:$('variantProduct').value,weight_grams:Number($('weight').value),price:Number($('price').value),stock_quantity:Number($('stock').value)});if(error){msg('تعذر إضافة الوزن: '+error.message);return;}e.target.reset();msg('تمت إضافة الوزن.');await loadProducts();};
   async function loadCustomers(){ $('customersList').textContent='جارٍ التحميل...';const {data,error}=await db.from('customers').select('full_name,phone,city,address,marketing_consent,created_at').order('created_at',{ascending:false}).limit(300);if(error){$('customersList').textContent='تعذر تحميل العملاء: '+error.message;return;}$('customersList').innerHTML=data.length?`<table><thead><tr><th>الاسم</th><th>الهاتف</th><th>المدينة</th><th>العنوان</th><th>موافقة تسويقية</th><th>تاريخ التسجيل</th></tr></thead><tbody>${data.map(c=>`<tr><td>${esc(c.full_name)}</td><td>${esc(c.phone)}</td><td>${esc(c.city)}</td><td>${esc(c.address)}</td><td><span class="pill">${c.marketing_consent?'وافق':'لم يوافق'}</span></td><td>${new Date(c.created_at).toLocaleDateString('ar-EG')}</td></tr>`).join('')}</tbody></table>`:'لا يوجد عملاء.'; }
   $('refreshOrders').onclick=loadOrders;$('refreshProducts').onclick=loadProducts;$('refreshCustomers').onclick=loadCustomers;

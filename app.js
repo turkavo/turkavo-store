@@ -2,6 +2,8 @@ const WHATSAPP_NUMBER = "201505824214";
 const cfg = window.TURKAVO_SUPABASE || {};
 let products = [];
 let cart = [];
+let activeCategory = "الكل";
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
 const egp = n => Number(n).toLocaleString("ar-EG") + " ج.م";
 const configured = () => cfg.url && cfg.publishableKey && !cfg.url.includes("PASTE_") && !cfg.publishableKey.includes("PASTE_");
@@ -15,7 +17,7 @@ async function loadProducts() {
   grid.innerHTML = '<p class="hint">جاري تحميل المنتجات والأسعار...</p>';
   try {
     const base = cfg.url.replace(/\/$/, "");
-    const url = `${base}/rest/v1/products?select=id,name,description,product_variants(id,weight_grams,price,stock_quantity)&is_active=eq.true&order=created_at.asc`;
+    const url = `${base}/rest/v1/products?select=id,name,description,category,image_url,product_variants(id,weight_grams,price,stock_quantity)&is_active=eq.true&order=created_at.asc`;
     const response = await fetch(url, { headers: { apikey: cfg.publishableKey, Authorization: `Bearer ${cfg.publishableKey}` } });
     if (!response.ok) throw new Error(`تعذر تحميل المنتجات (${response.status})`);
     const rows = await response.json();
@@ -23,16 +25,27 @@ async function loadProducts() {
       id: p.id,
       name: p.name,
       desc: p.description || "",
+      category: p.category || "غير مصنف",
+      image: p.image_url || "",
       variants: (p.product_variants || []).map(v => ({ id: v.id, weight: `${v.weight_grams} جم`, price: Number(v.price), stock: Number(v.stock_quantity || 0) })).sort((a,b) => parseInt(a.weight)-parseInt(b.weight))
     })).filter(p => p.variants.length);
     if (!products.length) throw new Error("لا توجد منتجات نشطة بأوزان مسجلة في قاعدة البيانات.");
+    drawCategoryFilters();
     drawProducts();
   } catch (err) {
     grid.innerHTML = `<p class="hint">${err.message}. راجع API URL وPublishable key وصلاحيات قراءة المنتجات.</p>`;
   }
 }
+function drawCategoryFilters() {
+  const host = $("categoryFilters");
+  if (!host) return;
+  const cats = ["الكل", ...new Set(products.map(p => p.category).filter(c => c && c !== "غير مصنف"))];
+  host.innerHTML = cats.map(c => `<button type="button" class="category-chip ${c===activeCategory?"active":""}" data-category="${esc(c)}">${esc(c)}</button>`).join("");
+  host.querySelectorAll("[data-category]").forEach(b => b.onclick = () => { activeCategory=b.dataset.category; drawCategoryFilters(); drawProducts(); });
+}
 function drawProducts() {
-  $("productGrid").innerHTML = products.map((p,i) => `<article class="product-card"><div class="product-visual">${p.name.includes("شوكلت") ? "🍫" : "☕"}</div><h3>${p.name}</h3><p>${p.desc}</p><label class="variant-label">الوزن<select id="weight-${i}">${p.variants.map((v,j)=>`<option value="${j}" ${v.stock<=0?"disabled":""}>${v.weight} — ${egp(v.price)} ${v.stock<=0?"(غير متاح)":""}</option>`).join("")}</select></label><button class="gold-button" onclick="addCart(${i})" ${p.variants.every(v=>v.stock<=0)?"disabled":""}>أضف للسلة</button></article>`).join("");
+  const shown = activeCategory === "الكل" ? products : products.filter(p => p.category === activeCategory);
+  $("productGrid").innerHTML = shown.map(p => { const i=products.indexOf(p); const visual=p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy">` : (p.name.includes("شوكلت") ? "🍫" : "☕"); return `<article class="product-card"><div class="product-visual">${visual}</div><small class="product-category">${esc(p.category)}</small><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p><label class="variant-label">الوزن<select id="weight-${i}">${p.variants.map((v,j)=>`<option value="${j}" ${v.stock<=0?"disabled":""}>${esc(v.weight)} — ${egp(v.price)} ${v.stock<=0?"(غير متاح)":""}</option>`).join("")}</select></label><button class="gold-button" onclick="addCart(${i})" ${p.variants.every(v=>v.stock<=0)?"disabled":""}>أضف للسلة</button></article>`; }).join("") || '<p class="hint">لا توجد منتجات في هذا القسم حاليًا.</p>';
 }
 function addCart(index) {
   const p = products[index], v = p.variants[Number($("weight-"+index).value)];
@@ -44,7 +57,7 @@ function addCart(index) {
 }
 function drawCart() {
   $("cartCount").textContent = cart.reduce((s,x)=>s+x.qty,0);
-  $("cartLines").innerHTML = cart.length ? cart.map(x=>`<div class="cart-line"><div><b>${x.name}</b><br><small>${x.weight} × ${x.qty}</small></div><div><b>${egp(x.price*x.qty)}</b><br><button onclick="removeCart('${x.key}')">حذف</button></div></div>`).join("") : '<p class="hint">السلة فارغة.</p>';
+  $("cartLines").innerHTML = cart.length ? cart.map(x=>`<div class="cart-line"><div><b>${esc(x.name)}</b><br><small>${esc(x.weight)} × ${x.qty}</small></div><div><b>${egp(x.price*x.qty)}</b><br><button onclick="removeCart('${x.key}')">حذف</button></div></div>`).join("") : '<p class="hint">السلة فارغة.</p>';
   $("cartTotal").textContent = egp(cart.reduce((s,x)=>s+x.price*x.qty,0));
 }
 function removeCart(key){cart=cart.filter(x=>x.key!==key);drawCart();}
