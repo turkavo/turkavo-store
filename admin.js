@@ -518,7 +518,29 @@ await Promise.all([
             : 'تم حفظ السعر والمخزون.');
         };
       });
+    // حفظ قسم المنتج
+    $('productsList').querySelectorAll('[data-savecategory]')
+      .forEach(b => {
+        b.onclick = async () => {
+          const id = b.dataset.savecategory;
 
+          const selectedCategory = $('productsList')
+            .querySelector(`[data-category="${id}"]`).value;
+
+          const { error } = await db
+            .from('products')
+            .update({
+              category: selectedCategory || null
+            })
+            .eq('id', id);
+
+          msg(error
+            ? 'تعذر حفظ القسم: ' + error.message
+            : 'تم تحديث قسم المنتج بنجاح.');
+
+          if (!error) await loadProducts();
+        };
+      });
     $('productsList').querySelectorAll('[data-toggle]')
       .forEach(b => {
         b.onclick = async () => {
