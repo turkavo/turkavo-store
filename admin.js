@@ -56,22 +56,144 @@
     $('ordersList').querySelectorAll('[data-order]').forEach(s=>s.onchange=async()=>{const {error}=await db.from('orders').update({status:s.value}).eq('id',s.dataset.order);msg(error?'فشل تحديث الحالة: '+error.message:'تم تحديث حالة الطلب.');});
   }
   async function loadProducts(){
-    $('productsList').textContent='جارٍ التحميل...';
-    const {data,error}=await db.from('products').select('id,name,description,category,image_url,is_active,product_variants(id,weight_grams,price,stock_quantity)').order('created_at');
-    if(error){$('productsList').textContent='تعذر تحميل المنتجات: '+error.message;return;}
-    products=data||[]; await refreshCategoryControls(); $('variantProduct').innerHTML=products.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    $('productsList').innerHTML=products.length?`<table><thead><tr><th>المنتج</th><th>الحالة</th><th>الأوزان / السعر / المخزون</th><th>إجراء</th></tr></thead><tbody>${products.map(p=>`<tr><td>${p.image_url?`<img class="admin-product-image" src="${esc(p.image_url)}" alt="">`:''}<br>${esc(p.name)}<br><small>${esc(p.description)}</small><br><small>القسم: ${esc(p.category || 'غير مصنف')}</small><div class="category-actions"><select data-productcategory="${esc(p.id)}"><option value="">بدون قسم</option>${categories.map(c=>`<option value="${esc(c.name)}" ${p.category===c.name?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="outline" data-savecategory="${esc(p.id)}">حفظ القسم</button></div><div class="edit-image"><input type="file" accept="image/jpeg,image/png,image/webp" data-imagefile="${esc(p.id)}"><button class="outline" data-saveimage="${esc(p.id)}">حفظ الصورة</button><button class="outline" data-removeimage="${esc(p.id)}">إزالة الصورة</button></div></td><td>${p.is_active?'نشط':'متوقف'}</td><td>${(p.product_variants||[]).map(v=>`<div class="variantrow"><span>${esc(v.weight_grams)} جم</span> — <input aria-label="السعر" type="number" min="0" step="0.01" value="${esc(v.price)}" data-price="${esc(v.id)}" style="width:90px"> — <input aria-label="المخزون" type="number" min="0" value="${esc(v.stock_quantity)}" data-stock="${esc(v.id)}" style="width:85px"><button class="outline" data-savevariant="${esc(v.id)}">حفظ</button></div>`).join('')||'لا توجد أوزان'}</td><td><button class="outline" data-toggle="${esc(p.id)}" data-active="${p.is_active}">${p.is_active?'إيقاف':'تفعيل'}</button></td></tr>`).join('')}</tbody></table>`:'لا توجد منتجات.';
-    $('productsList').querySelectorAll('[data-savecategory]').forEach(b=>b.onclick=async()=>{const sel=$('productsList').querySelector(`[data-productcategory="${b.dataset.savecategory}"]`);const {error}=await db.from('products').update({category:sel.value||null}).eq('id',b.dataset.savecategory);msg(error?'تعذر ربط المنتج بالقسم: '+error.message:'تم ربط المنتج بالقسم.');await loadProducts();});
-    $('productsList').querySelectorAll('[data-saveimage]').forEach(b=>b.onclick=async()=>{try{const input=$('productsList').querySelector(`[data-imagefile="${b.dataset.saveimage}"]`);if(!input.files[0]){msg('اختر صورة أولاً.');return;}msg('جارٍ رفع الصورة...');const url=await uploadProductImage(input.files[0]);const {error}=await db.from('products').update({image_url:url}).eq('id',b.dataset.saveimage);if(error)throw error;msg('تم تحديث صورة المنتج.');await loadProducts();}catch(e){msg('تعذر حفظ الصورة: '+e.message);}});
-    $('productsList').querySelectorAll('[data-removeimage]').forEach(b=>b.onclick=async()=>{const {error}=await db.from('products').update({image_url:null}).eq('id',b.dataset.removeimage);msg(error?'تعذر إزالة الصورة: '+error.message:'تمت إزالة صورة المنتج من العرض.');await loadProducts();});
-    $('productsList').querySelectorAll('[data-savevariant]').forEach(b=>b.onclick=async()=>{const id=b.dataset.savevariant;const pr=$('productsList').querySelector(`[data-price="${id}"]`),st=$('productsList').querySelector(`[data-stock="${id}"]`);const {error}=await db.from('product_variants').update({price:Number(pr.value),stock_quantity:Number(st.value)}).eq('id',id);msg(error?'فشل الحفظ: '+error.message:'تم حفظ السعر والمخزون.');});
-    $('productsList').querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{const {error}=await db.from('products').update({is_active:b.dataset.active!=='true'}).eq('id',b.dataset.toggle);msg(error?'فشل تغيير الحالة: '+error.message:'تم تحديث حالة المنتج.');await loadProducts();});
+async function loadCustomers() {
+  const box = $('customersList');
+  box.textContent = 'جارٍ تحميل بيانات العملاء...';
+
+  try {
+    // تحميل العملاء
+    const { data: customers, error: customerError } = await db
+      .from('customers')
+      .select('id,full_name,phone,city,address,marketing_consent,created_at')
+      .order('created_at', { ascending: false });
+
+    if (customerError) throw customerError;
+
+    // تحميل الطلبات
+    const { data: orders, error: orderError } = await db
+      .from('orders')
+      .select('customer_id,status,total_amount,created_at');
+
+    if (orderError) throw orderError;
+
+    const stats = {};
+
+    (orders || []).forEach(order => {
+      const id = order.customer_id;
+      if (!id) return;
+
+      if (!stats[id]) {
+        stats[id] = {
+          completed: 0,
+          cancelled: 0,
+          total: 0,
+          lastPurchase: null
+        };
+      }
+
+      const s = stats[id];
+
+      if (order.status === 'completed') {
+        s.completed++;
+        s.total += Number(order.total_amount || 0);
+
+        if (
+          !s.lastPurchase ||
+          new Date(order.created_at) > new Date(s.lastPurchase)
+        ) {
+          s.lastPurchase = order.created_at;
+        }
+      }
+
+      if (order.status === 'cancelled') {
+        s.cancelled++;
+      }
+    });
+
+    const totalRevenue = Object.values(stats)
+      .reduce((sum, s) => sum + s.total, 0);
+
+    const totalCompleted = Object.values(stats)
+      .reduce((sum, s) => sum + s.completed, 0);
+
+    const totalCancelled = Object.values(stats)
+      .reduce((sum, s) => sum + s.cancelled, 0);
+
+    box.innerHTML = `
+      <div class="stats-grid">
+        <div class="stat-card">
+          <h3>إجمالي العملاء</h3>
+          <strong>${customers.length}</strong>
+        </div>
+
+        <div class="stat-card">
+          <h3>الطلبات المكتملة</h3>
+          <strong>${totalCompleted}</strong>
+        </div>
+
+        <div class="stat-card">
+          <h3>الطلبات الملغاة</h3>
+          <strong>${totalCancelled}</strong>
+        </div>
+
+        <div class="stat-card">
+          <h3>إجمالي المشتريات المكتملة</h3>
+          <strong>${money(totalRevenue)}</strong>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>اسم العميل</th>
+            <th>رقم الهاتف</th>
+            <th>المدينة</th>
+            <th>طلبات مكتملة</th>
+            <th>إجمالي المشتريات</th>
+            <th>طلبات ملغاة</th>
+            <th>آخر شراء</th>
+            <th>التصنيف</th>
+            <th>التسويق</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${customers.map(c => {
+            const s = stats[c.id] || {
+              completed: 0,
+              cancelled: 0,
+              total: 0,
+              lastPurchase: null
+            };
+
+            const type = s.completed >= 2
+              ? 'متكرر'
+              : 'جديد';
+
+            return `
+              <tr>
+                <td>${esc(c.full_name)}</td>
+                <td>${esc(c.phone)}</td>
+                <td>${esc(c.city)}</td>
+                <td>${s.completed}</td>
+                <td>${money(s.total)}</td>
+                <td>${s.cancelled}</td>
+                <td>
+                  ${s.lastPurchase
+                    ? new Date(s.lastPurchase).toLocaleDateString('ar-EG')
+                    : 'لا يوجد'}
+                </td>
+                <td>${type}</td>
+                <td>${c.marketing_consent ? 'وافق' : 'لم يوافق'}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+
+  } catch (error) {
+    box.textContent = 'حدث خطأ أثناء تحميل العملاء: ' + error.message;
   }
-  $('productForm').onsubmit=async e=>{e.preventDefault();try{msg('جارٍ إضافة المنتج...');const file=$('pimage').files[0];const url=await uploadProductImage(file);const {error}=await db.from('products').insert({name:$('pname').value.trim(),description:$('pdesc').value.trim(),category:$('pcategory').value.trim()||null,image_url:url,is_active:true});if(error)throw error;e.target.reset();msg('تمت إضافة المنتج.');await loadProducts();}catch(err){msg('تعذر إضافة المنتج: '+err.message);}};
-  $('addCategory').onclick=async()=>{const name=$('addCategoryName').value.trim();if(!name)return msg('اكتب اسم القسم أولاً.');const {error}=await db.from('product_categories').insert({name});if(error){msg(error.code==='23505'?'هذا القسم موجود بالفعل.':'تعذر إضافة القسم: '+error.message);return;} $('addCategoryName').value='';msg('تمت إضافة القسم بنجاح.');await loadProducts();};
-  $('renameCategory').onclick=async()=>{const old=$('oldCategory').value, next=$('newCategory').value.trim();if(!old||!next)return msg('اختر القسم واكتب الاسم الجديد.');const cat=categories.find(c=>c.name===old);const {error}=await db.from('product_categories').update({name:next}).eq('name',old);if(error){msg('تعذر تغيير اسم القسم: '+error.message);return;}const upd=await db.from('products').update({category:next}).eq('category',old);msg(upd.error?'تم تعديل القسم لكن تعذر تحديث بعض المنتجات: '+upd.error.message:'تم تغيير اسم القسم وربط المنتجات به.');$('newCategory').value='';await loadProducts();};
-  $('deleteCategory').onclick=async()=>{const old=$('oldCategory').value;if(!old)return msg('اختر القسم المراد حذفه.');if(!confirm('سيتم إزالة هذا القسم من المنتجات التابعة له دون حذف المنتجات. متابعة؟'))return;const upd=await db.from('products').update({category:null}).eq('category',old);if(upd.error){msg('تعذر إزالة القسم من المنتجات: '+upd.error.message);return;}const {error}=await db.from('product_categories').delete().eq('name',old);msg(error?'تم فصل المنتجات لكن تعذر حذف سجل القسم: '+error.message:'تم حذف القسم دون حذف المنتجات.');await loadProducts();};
-  $('variantForm').onsubmit=async e=>{e.preventDefault();const {error}=await db.from('product_variants').insert({product_id:$('variantProduct').value,weight_grams:Number($('weight').value),price:Number($('price').value),stock_quantity:Number($('stock').value)});if(error){msg('تعذر إضافة الوزن: '+error.message);return;}e.target.reset();msg('تمت إضافة الوزن.');await loadProducts();};
-  async function loadCustomers(){ $('customersList').textContent='جارٍ التحميل...';const {data,error}=await db.from('customers').select('full_name,phone,city,address,marketing_consent,created_at').order('created_at',{ascending:false}).limit(300);if(error){$('customersList').textContent='تعذر تحميل العملاء: '+error.message;return;}$('customersList').innerHTML=data.length?`<table><thead><tr><th>الاسم</th><th>الهاتف</th><th>المدينة</th><th>العنوان</th><th>موافقة تسويقية</th><th>تاريخ التسجيل</th></tr></thead><tbody>${data.map(c=>`<tr><td>${esc(c.full_name)}</td><td>${esc(c.phone)}</td><td>${esc(c.city)}</td><td>${esc(c.address)}</td><td><span class="pill">${c.marketing_consent?'وافق':'لم يوافق'}</span></td><td>${new Date(c.created_at).toLocaleDateString('ar-EG')}</td></tr>`).join('')}</tbody></table>`:'لا يوجد عملاء.'; }
-  $('refreshOrders').onclick=loadOrders;$('refreshProducts').onclick=loadProducts;$('refreshCustomers').onclick=loadCustomers;
+}
 })();
