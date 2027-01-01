@@ -14,3 +14,48 @@ footer{border-top:1px solid #493322;padding:28px 8%;display:flex;align-items:cen
 .variant-label{display:block;color:var(--muted);font-size:11px;margin-top:10px}.variant-label select{width:100%;margin-top:5px;padding:8px;background:#100b08;color:var(--cream);border:1px solid #5a4430;font:12px Cairo}.hazelnut-option{display:flex!important;align-items:center;gap:7px;color:var(--gold-light);font-size:11px;margin-top:9px}.hazelnut-option input{accent-color:var(--gold)}
 
 .category-filters{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0 24px}.category-chip{background:#1b1511;border:1px solid #6b5234;color:var(--cream);border-radius:22px;padding:9px 16px;cursor:pointer}.category-chip.active{background:var(--gold);color:#17130c}.product-visual{overflow:hidden}.product-visual img{width:100%;height:100%;object-fit:cover;display:block}.product-category{color:var(--gold-light);font-size:11px}.product-card h3,.product-card p{overflow-wrap:anywhere}
+/* TURKAVO Cart & Checkout */
+.cart-line button {
+  border: 1px solid var(--gold) !important;
+  border-radius: 5px;
+  min-width: 30px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.cart-line button:disabled,
+.gold-button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+#cartShippingSummary,
+#checkoutOrderSummary {
+  color: var(--cream);
+  line-height: 2;
+}
+
+#checkoutOrderSummary hr {
+  border: 0;
+  border-top: 1px solid #493322;
+}
+
+#formMessage {
+  color: var(--gold-light);
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media(max-width:480px) {
+  .drawer {
+    padding: 18px;
+  }
+
+  .modal-box {
+    padding: 22px 16px;
+  }
+
+  .cart-line {
+    font-size: 12px;
+  }
+}
