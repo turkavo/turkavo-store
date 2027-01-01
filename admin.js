@@ -488,26 +488,49 @@ await Promise.all([
       });
   }
 
-  // إضافة منتج
-  $('productForm').onsubmit = async e => {
-    e.preventDefault();
+// إضافة منتج مع حفظ القسم والصورة
+$('productForm').onsubmit = async e => {
+  e.preventDefault();
+
+  const button = e.currentTarget.querySelector('button');
+  button.disabled = true;
+  button.textContent = 'جارٍ إضافة المنتج...';
+
+  try {
+    const name = $('pname').value.trim();
+    const description = $('pdesc').value.trim();
+    const category = $('pcategory').value || null;
+    const file = $('pimage')?.files?.[0] || null;
+
+    if (!name) throw new Error('اكتب اسم المنتج.');
+
+    let uploadedImageUrl = null;
+
+    if (file) {
+      uploadedImageUrl = await uploadProductImage(file);
+    }
 
     const { error } = await db.from('products').insert({
-      name: $('pname').value.trim(),
-      description: $('pdesc').value.trim(),
+      name,
+      description,
+      category,
+      image_url: uploadedImageUrl,
       is_active: true
     });
 
-    if (error) {
-      msg('تعذر إضافة المنتج: ' + error.message);
-      return;
-    }
+    if (error) throw error;
 
-    e.target.reset();
-    msg('تمت إضافة المنتج.');
-
+    e.currentTarget.reset();
+    msg('تمت إضافة المنتج بالقسم والصورة بنجاح.');
     await loadProducts();
-  };
+
+  } catch (error) {
+    msg('تعذر إضافة المنتج: ' + error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'إضافة المنتج';
+  }
+};
 
   // إضافة وزن
   $('variantForm').onsubmit = async e => {
