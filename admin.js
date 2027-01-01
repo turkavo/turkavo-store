@@ -437,10 +437,27 @@ await Promise.all([
             ${products.map(p => `
               <tr>
                 <td>
-                  ${esc(p.name)}<br>
-                  <small>${esc(p.description)}</small>
-                </td>
-                <td>${p.is_active ? 'نشط' : 'متوقف'}</td>
+  ${esc(p.name)}<br>
+  <small>${esc(p.description)}</small>
+</td>
+
+<td>
+  <select data-category="${esc(p.id)}">
+    <option value="">بدون قسم</option>
+    ${categories.map(c => `
+      <option value="${esc(c.name)}"
+        ${p.category === c.name ? 'selected' : ''}>
+        ${esc(c.name)}
+      </option>
+    `).join('')}
+  </select>
+
+  <button class="outline" data-savecategory="${esc(p.id)}">
+    حفظ القسم
+  </button>
+</td>
+
+<td>${p.is_active ? 'نشط' : 'متوقف'}</td>
                 <td>
                   ${(p.product_variants || []).map(v => `
                     <div class="variantrow">
