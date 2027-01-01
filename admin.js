@@ -113,13 +113,18 @@ $('addCategory').onclick = async () => {
   msg('تمت إضافة القسم بنجاح.');
 };
 
-// تغيير اسم قسم
+// تغيير اسم قسم مع تحديث المنتجات المرتبطة به
 $('renameCategory').onclick = async () => {
   const oldName = $('oldCategory').value;
   const newName = $('newCategory').value.trim();
 
   if (!oldName || !newName) {
     msg('اختر القسم واكتب الاسم الجديد.');
+    return;
+  }
+
+  if (oldName === newName) {
+    msg('الاسم الجديد مطابق للاسم الحالي.');
     return;
   }
 
@@ -130,6 +135,7 @@ $('renameCategory').onclick = async () => {
     return;
   }
 
+  // تحديث اسم القسم
   const { error } = await db
     .from('product_categories')
     .update({ name: newName })
@@ -140,11 +146,23 @@ $('renameCategory').onclick = async () => {
     return;
   }
 
+  // تحديث أسماء الأقسام في المنتجات
+  const { error: productsError } = await db
+    .from('products')
+    .update({ category: newName })
+    .eq('category', oldName);
+
+  if (productsError) {
+    msg('تم تغيير اسم القسم لكن تعذر تحديث المنتجات: ' + productsError.message);
+    return;
+  }
+
   $('newCategory').value = '';
 
   await refreshCategoryControls();
+  await loadProducts();
 
-  msg('تم تغيير اسم القسم بنجاح.');
+  msg('تم تغيير اسم القسم وتحديث المنتجات المرتبطة به بنجاح.');
 };
 
 // حذف قسم مع فصل المنتجات المرتبطة به
