@@ -147,7 +147,7 @@ $('renameCategory').onclick = async () => {
   msg('تم تغيير اسم القسم بنجاح.');
 };
 
-// حذف قسم
+// حذف قسم مع فصل المنتجات المرتبطة به
 $('deleteCategory').onclick = async () => {
   const oldName = $('oldCategory').value;
 
@@ -165,6 +165,18 @@ $('deleteCategory').onclick = async () => {
     return;
   }
 
+  // فصل المنتجات عن القسم قبل حذفه
+  const { error: productsError } = await db
+    .from('products')
+    .update({ category: null })
+    .eq('category', oldName);
+
+  if (productsError) {
+    msg('تعذر فصل المنتجات عن القسم: ' + productsError.message);
+    return;
+  }
+
+  // حذف القسم
   const { error } = await db
     .from('product_categories')
     .delete()
@@ -176,8 +188,9 @@ $('deleteCategory').onclick = async () => {
   }
 
   await refreshCategoryControls();
+  await loadProducts();
 
-  msg('تم حذف القسم بنجاح.');
+  msg('تم حذف القسم وفصل المنتجات المرتبطة به بنجاح.');
 };
   async function adminCheck(user) {
     const { data, error } = await db
