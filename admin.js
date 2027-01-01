@@ -84,7 +84,101 @@
     if ($('oldCategory'))
       $('oldCategory').innerHTML = '<option value="">اختر القسم</option>' + opts;
   }
+// =========================
+// إدارة الأقسام
+// =========================
 
+// إضافة قسم جديد
+$('addCategory').onclick = async () => {
+  const name = $('addCategoryName').value.trim();
+
+  if (!name) {
+    msg('اكتب اسم القسم أولاً.');
+    return;
+  }
+
+  const { error } = await db
+    .from('product_categories')
+    .insert({ name });
+
+  if (error) {
+    msg('تعذر إضافة القسم: ' + error.message);
+    return;
+  }
+
+  $('addCategoryName').value = '';
+
+  await refreshCategoryControls();
+
+  msg('تمت إضافة القسم بنجاح.');
+};
+
+// تغيير اسم قسم
+$('renameCategory').onclick = async () => {
+  const oldName = $('oldCategory').value;
+  const newName = $('newCategory').value.trim();
+
+  if (!oldName || !newName) {
+    msg('اختر القسم واكتب الاسم الجديد.');
+    return;
+  }
+
+  const category = categories.find(c => c.name === oldName);
+
+  if (!category) {
+    msg('القسم غير موجود.');
+    return;
+  }
+
+  const { error } = await db
+    .from('product_categories')
+    .update({ name: newName })
+    .eq('id', category.id);
+
+  if (error) {
+    msg('تعذر تغيير اسم القسم: ' + error.message);
+    return;
+  }
+
+  $('newCategory').value = '';
+
+  await refreshCategoryControls();
+
+  msg('تم تغيير اسم القسم بنجاح.');
+};
+
+// حذف قسم
+$('deleteCategory').onclick = async () => {
+  const oldName = $('oldCategory').value;
+
+  if (!oldName) {
+    msg('اختر القسم المراد حذفه.');
+    return;
+  }
+
+  if (!confirm('هل أنت متأكد من حذف القسم؟')) return;
+
+  const category = categories.find(c => c.name === oldName);
+
+  if (!category) {
+    msg('القسم غير موجود.');
+    return;
+  }
+
+  const { error } = await db
+    .from('product_categories')
+    .delete()
+    .eq('id', category.id);
+
+  if (error) {
+    msg('تعذر حذف القسم: ' + error.message);
+    return;
+  }
+
+  await refreshCategoryControls();
+
+  msg('تم حذف القسم بنجاح.');
+};
   async function adminCheck(user) {
     const { data, error } = await db
       .from('admin_users')
@@ -108,11 +202,12 @@
 
     $('who').textContent = user.email || '';
 
-    await Promise.all([
-      loadOrders(),
-      loadProducts(),
-      loadCustomers()
-    ]);
+await Promise.all([
+  loadOrders(),
+  loadProducts(),
+  loadCustomers(),
+  refreshCategoryControls()
+]);
   }
 
   $('loginForm').addEventListener('submit', async e => {
