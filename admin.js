@@ -372,6 +372,7 @@ await Promise.all([
         id,
         name,
         description,
+        category,
         is_active,
         product_variants(id,weight_grams,price,stock_quantity)
       `)
